@@ -30,8 +30,6 @@ import { LeavePage } from "./pages/LeavePage";
 // Payroll page — Teammate's payroll management
 import { PayrollPage } from "./pages/PayrollPage";
 
-
-
 // ---------------------------------------------------------------------------
 // Home page — entry point linking to auth routes
 // ---------------------------------------------------------------------------
@@ -110,7 +108,7 @@ function ProtectedRoute({ children }) {
 
 // ---------------------------------------------------------------------------
 // Authenticated layout wrapper (from origin/feature/auth-profile — UNCHANGED)
-// We only swap /attendance placeholder → real AttendancePage
+// We mount all teammate & attendance routes
 // ---------------------------------------------------------------------------
 function AuthenticatedLayout() {
   const location = useLocation();
@@ -167,16 +165,14 @@ function AuthenticatedLayout() {
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/employee-info" element={<EmployeeInfoPage />} />
 
-            {/* Feature: payroll */}
+            {/* Feature: payroll — Teammate's payroll management */}
             <Route path="/payroll" element={<PayrollPage />} />
-
 
             {/* Feature: attendance — OUR IMPLEMENTATION */}
             <Route path="/attendance" element={<AttendancePage />} />
 
             {/* Feature: leave / time off */}
             <Route path="/leave" element={<LeavePage />} />
-
 
             {/* Catch-all */}
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
