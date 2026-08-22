@@ -11,15 +11,10 @@ const employeeRoutes = require("./routes/employeeRoutes");
 const payrollRoutes = require("./routes/payrollRoutes");
 const leaveRoutes = require("./routes/leaveRoutes");
 
-const payrollRoutes = require("./routes/payrollRoutes");
-
 const app = express();
-
 
 app.use(cors());
 app.use(express.json());
-
-app.use("/api/payroll", payrollRoutes);
 
 app.get("/", (req, res) => {
   res.json({
