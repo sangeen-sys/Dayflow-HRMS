@@ -2,6 +2,8 @@ const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
 
+const supabase = require("./config/supabase");
+
 const app = express();
 
 app.use(cors());
@@ -11,6 +13,32 @@ app.get("/", (req, res) => {
   res.json({
     message: "Dayflow HRMS backend is running",
   });
+});
+
+app.get("/api/health/supabase", async (req, res) => {
+  try {
+    const { error } = await supabase
+      .from("health_check")
+      .select("*")
+      .limit(1);
+
+    if (error) {
+      return res.status(500).json({
+        connected: false,
+        message: error.message,
+      });
+    }
+
+    res.json({
+      connected: true,
+      message: "Supabase connection is working",
+    });
+  } catch (error) {
+    res.status(500).json({
+      connected: false,
+      message: error.message,
+    });
+  }
 });
 
 const PORT = process.env.PORT || 5000;
