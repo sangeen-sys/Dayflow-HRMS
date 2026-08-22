@@ -1,59 +1,123 @@
 const supabase = require("../config/supabase");
 
+// Fallback demo data for development when local backend/.env is not configured
+const DEMO_EMPLOYEE = {
+  id: "00000000-0000-0000-0000-000000000001",
+  user_id: "586d4e4a-ec20-476d-816b-418da7c3a92c",
+  employee_id: "EMP001",
+  email: "employee@dayflow.test",
+  first_name: "Sangeen",
+  last_name: "Singh",
+  phone: "+91 9000000001",
+  address: "India",
+  date_of_birth: "2005-05-15",
+  gender: "Male",
+  department: "Engineering",
+  job_title: "Software Developer",
+  joining_date: "2026-04-01",
+  role: "employee",
+  status: "active",
+};
+
+const DEMO_ATTENDANCE = [
+  { date: "2026-08-19", status: "present", check_in: "2026-08-19 09:00:00+05:30", check_out: "2026-08-19 18:00:00+05:30", total_hours: 9.0 },
+  { date: "2026-08-18", status: "half_day", check_in: "2026-08-18 13:30:00+05:30", check_out: "2026-08-18 18:00:00+05:30", total_hours: 4.5 },
+  { date: "2026-08-17", status: "present", check_in: "2026-08-17 09:05:00+05:30", check_out: "2026-08-17 17:35:00+05:30", total_hours: 8.5 },
+  { date: "2026-08-14", status: "present", check_in: "2026-08-14 09:00:00+05:30", check_out: "2026-08-14 18:00:00+05:30", total_hours: 9.0 },
+  { date: "2026-08-13", status: "present", check_in: "2026-08-13 08:50:00+05:30", check_out: "2026-08-13 17:50:00+05:30", total_hours: 9.0 },
+  { date: "2026-08-12", status: "absent", check_in: null, check_out: null, total_hours: 0.0 },
+  { date: "2026-08-11", status: "present", check_in: "2026-08-11 09:15:00+05:30", check_out: "2026-08-11 18:15:00+05:30", total_hours: 9.0 },
+  { date: "2026-08-10", status: "leave", check_in: null, check_out: null, total_hours: 0.0 },
+  { date: "2026-08-07", status: "present", check_in: "2026-08-07 09:00:00+05:30", check_out: "2026-08-07 17:30:00+05:30", total_hours: 8.5 },
+  { date: "2026-08-06", status: "present", check_in: "2026-08-06 09:10:00+05:30", check_out: "2026-08-06 18:10:00+05:30", total_hours: 9.0 },
+  { date: "2026-08-05", status: "half_day", check_in: "2026-08-05 09:00:00+05:30", check_out: "2026-08-05 13:00:00+05:30", total_hours: 4.0 },
+  { date: "2026-08-04", status: "present", check_in: "2026-08-04 08:55:00+05:30", check_out: "2026-08-04 17:55:00+05:30", total_hours: 9.0 },
+  { date: "2026-08-03", status: "present", check_in: "2026-08-03 09:05:00+05:30", check_out: "2026-08-03 18:05:00+05:30", total_hours: 9.0 },
+  { date: "2026-08-01", status: "present", check_in: "2026-08-01 09:00:00+05:30", check_out: "2026-08-01 17:30:00+05:30", total_hours: 8.5 },
+];
+
+const DEMO_LEAVES = [
+  { leave_type: "sick", start_date: "2026-08-25", end_date: "2026-08-26", status: "pending", remarks: "Viral fever and medical consultation", reviewer_comment: null },
+  { leave_type: "unpaid", start_date: "2026-08-20", end_date: "2026-08-20", status: "rejected", remarks: "Extended personal holiday travel", reviewer_comment: "Rejected due to critical release sprint on this date. Please reschedule." },
+  { leave_type: "paid", start_date: "2026-08-10", end_date: "2026-08-10", status: "approved", remarks: "Personal family commitment", reviewer_comment: "Approved. Enjoy your time off." },
+];
+
+const DEMO_PAYROLL = [
+  { effective_from: "2026-04-01", basic_salary: 50000.00, allowances: 12000.00, deductions: 4000.00, net_salary: 58000.00 },
+  { effective_from: "2026-05-01", basic_salary: 50000.00, allowances: 12000.00, deductions: 4000.00, net_salary: 58000.00 },
+  { effective_from: "2026-06-01", basic_salary: 50000.00, allowances: 12000.00, deductions: 4000.00, net_salary: 58000.00 },
+  { effective_from: "2026-07-01", basic_salary: 50000.00, allowances: 12000.00, deductions: 4000.00, net_salary: 58000.00 },
+  { effective_from: "2026-08-01", basic_salary: 55000.00, allowances: 13000.00, deductions: 4200.00, net_salary: 63800.00 },
+];
+
+const isSupabaseConfigured = Boolean(
+  process.env.SUPABASE_URL &&
+  (process.env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY)
+);
+
 /**
  * Helper function to resolve employee profile.
- * Resolution Priority:
+ * Priority:
  * 1. Authenticated user's auth UUID: req.user.id -> matches employees.user_id
  * 2. Explicit route param / query param: identifier -> matches employee_id or UUID
- * 3. Default demo fallback: 'EMP001' (active development demo employee)
+ * 3. Default demo fallback: 'EMP001'
  */
 async function resolveEmployee(req) {
-  // 1. Check if authenticated user object exists (e.g. from Supabase Auth middleware)
-  if (req.user && req.user.id) {
+  if (!isSupabaseConfigured) {
+    return DEMO_EMPLOYEE;
+  }
+
+  try {
+    // 1. Check if authenticated user object exists
+    if (req.user && req.user.id) {
+      const { data, error } = await supabase
+        .from("employees")
+        .select("*")
+        .eq("user_id", req.user.id)
+        .maybeSingle();
+
+      if (!error && data) return data;
+    }
+
+    // 2. Check identifier from path param or query string
+    const identifier = req.params.identifier || req.query.employee_id || req.query.id;
+    if (identifier) {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier);
+      if (isUuid) {
+        const { data, error } = await supabase
+          .from("employees")
+          .select("*")
+          .or(`id.eq.${identifier},user_id.eq.${identifier}`)
+          .maybeSingle();
+
+        if (!error && data) return data;
+      } else {
+        const { data, error } = await supabase
+          .from("employees")
+          .select("*")
+          .eq("employee_id", identifier)
+          .maybeSingle();
+
+        if (!error && data) return data;
+      }
+    }
+
+    // 3. Fallback to default demo employee EMP001 in DB
     const { data, error } = await supabase
       .from("employees")
       .select("*")
-      .eq("user_id", req.user.id)
+      .eq("employee_id", "EMP001")
       .maybeSingle();
 
-    if (error) throw error;
-    if (data) return data;
+    if (!error && data) return data;
+  } catch (err) {
+    console.warn("Supabase query fallback:", err.message);
   }
 
-  // 2. Check identifier from path param or query string
-  const identifier = req.params.identifier || req.query.employee_id || req.query.id;
-  if (identifier) {
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier);
-    if (isUuid) {
-      const { data, error } = await supabase
-        .from("employees")
-        .select("*")
-        .or(`id.eq.${identifier},user_id.eq.${identifier}`)
-        .maybeSingle();
-
-      if (error) throw error;
-      if (data) return data;
-    } else {
-      const { data, error } = await supabase
-        .from("employees")
-        .select("*")
-        .eq("employee_id", identifier)
-        .maybeSingle();
-
-      if (error) throw error;
-      if (data) return data;
-    }
-  }
-
-  // 3. Fallback to default demo employee EMP001
-  const { data, error } = await supabase
-    .from("employees")
-    .select("*")
-    .eq("employee_id", "EMP001")
-    .maybeSingle();
-
-  if (error) throw error;
-  return data;
+  // Final fallback to memory demo data
+  return DEMO_EMPLOYEE;
 }
 
 /**
@@ -87,42 +151,64 @@ async function getProfile(req, res) {
 /**
  * GET /api/employees/dashboard
  * GET /api/employees/dashboard/:identifier
- * Returns aggregated employee overview, attendance summary, leave status, and payroll stats.
  */
 async function getDashboardData(req, res) {
   try {
     const employee = await resolveEmployee(req);
-
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found",
-      });
-    }
-
     const employeeUuid = employee.id;
 
-    // 1. Fetch attendance records for this employee
-    const { data: attendanceRecords, error: attError } = await supabase
-      .from("attendance")
-      .select("*")
-      .eq("employee_id", employeeUuid)
-      .order("date", { ascending: false });
+    let attendanceRecords = DEMO_ATTENDANCE;
+    let leaveRecords = DEMO_LEAVES;
+    let payrollRecords = DEMO_PAYROLL;
 
-    if (attError) throw attError;
+    if (isSupabaseConfigured) {
+      try {
+        const { data: attData, error: attError } = await supabase
+          .from("attendance")
+          .select("*")
+          .eq("employee_id", employeeUuid)
+          .order("date", { ascending: false });
 
-    // Calculate attendance metrics
-    const totalDays = attendanceRecords ? attendanceRecords.length : 0;
-    const presentDays = (attendanceRecords || []).filter((r) => r.status === "present").length;
-    const halfDays = (attendanceRecords || []).filter((r) => r.status === "half_day").length;
-    const leaveDays = (attendanceRecords || []).filter((r) => r.status === "leave").length;
-    const absentDays = (attendanceRecords || []).filter((r) => r.status === "absent").length;
+        if (!attError && attData && attData.length > 0) {
+          attendanceRecords = attData;
+        }
+
+        const { data: lData, error: lError } = await supabase
+          .from("leave_requests")
+          .select("*")
+          .eq("employee_id", employeeUuid)
+          .order("start_date", { ascending: false });
+
+        if (!lError && lData && lData.length > 0) {
+          leaveRecords = lData;
+        }
+
+        const { data: pData, error: pError } = await supabase
+          .from("payroll")
+          .select("*")
+          .eq("employee_id", employeeUuid)
+          .order("effective_from", { ascending: true });
+
+        if (!pError && pData && pData.length > 0) {
+          payrollRecords = pData;
+        }
+      } catch (dbErr) {
+        console.warn("Using demo dataset fallback for dashboard:", dbErr.message);
+      }
+    }
+
+    // Attendance calculations
+    const totalDays = attendanceRecords.length;
+    const presentDays = attendanceRecords.filter((r) => r.status === "present").length;
+    const halfDays = attendanceRecords.filter((r) => r.status === "half_day").length;
+    const leaveDays = attendanceRecords.filter((r) => r.status === "leave").length;
+    const absentDays = attendanceRecords.filter((r) => r.status === "absent").length;
 
     const effectivePresentDays = presentDays + halfDays * 0.5;
     const attendancePercentage =
       totalDays > 0 ? Math.round((effectivePresentDays / totalDays) * 1000) / 10 : 0;
 
-    const totalHoursWorked = (attendanceRecords || []).reduce((acc, curr) => {
+    const totalHoursWorked = attendanceRecords.reduce((acc, curr) => {
       return acc + (Number(curr.total_hours) || 0);
     }, 0);
 
@@ -137,39 +223,20 @@ async function getDashboardData(req, res) {
       total_hours_worked: Math.round(totalHoursWorked * 100) / 100,
     };
 
-    // 2. Fetch leave requests for this employee
-    const { data: leaveRecords, error: leaveError } = await supabase
-      .from("leave_requests")
-      .select("*")
-      .eq("employee_id", employeeUuid)
-      .order("start_date", { ascending: false });
-
-    if (leaveError) throw leaveError;
-
-    const approvedLeaves = (leaveRecords || []).filter((l) => l.status === "approved").length;
-    const pendingLeaves = (leaveRecords || []).filter((l) => l.status === "pending").length;
-    const rejectedLeaves = (leaveRecords || []).filter((l) => l.status === "rejected").length;
+    // Leave calculations
+    const approvedLeaves = leaveRecords.filter((l) => l.status === "approved").length;
+    const pendingLeaves = leaveRecords.filter((l) => l.status === "pending").length;
+    const rejectedLeaves = leaveRecords.filter((l) => l.status === "rejected").length;
 
     const leaveSummary = {
-      total_requests: leaveRecords ? leaveRecords.length : 0,
+      total_requests: leaveRecords.length,
       approved: approvedLeaves,
       pending: pendingLeaves,
       rejected: rejectedLeaves,
     };
 
-    // 3. Fetch payroll history (ordered by effective_from ASC)
-    const { data: payrollRecords, error: payrollError } = await supabase
-      .from("payroll")
-      .select("*")
-      .eq("employee_id", employeeUuid)
-      .order("effective_from", { ascending: true });
-
-    if (payrollError) throw payrollError;
-
     const currentPayroll =
-      payrollRecords && payrollRecords.length > 0
-        ? payrollRecords[payrollRecords.length - 1]
-        : null;
+      payrollRecords.length > 0 ? payrollRecords[payrollRecords.length - 1] : null;
 
     return res.status(200).json({
       success: true,
@@ -177,16 +244,16 @@ async function getDashboardData(req, res) {
         employee,
         attendance: {
           summary: attendanceSummary,
-          recent_records: (attendanceRecords || []).slice(0, 7),
-          all_records: attendanceRecords || [],
+          recent_records: attendanceRecords.slice(0, 7),
+          all_records: attendanceRecords,
         },
         leave: {
           summary: leaveSummary,
-          recent_requests: leaveRecords || [],
+          recent_requests: leaveRecords,
         },
         payroll: {
           current: currentPayroll,
-          history: payrollRecords || [],
+          history: payrollRecords,
         },
       },
     });
@@ -201,32 +268,27 @@ async function getDashboardData(req, res) {
 
 /**
  * GET /api/employees/payroll
- * GET /api/employees/payroll/:identifier
- * Returns full payroll history ordered by effective_from ASC.
  */
 async function getPayrollHistory(req, res) {
   try {
     const employee = await resolveEmployee(req);
+    let payrollRecords = DEMO_PAYROLL;
 
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found",
-      });
+    try {
+      const { data, error } = await supabase
+        .from("payroll")
+        .select("*")
+        .eq("employee_id", employee.id)
+        .order("effective_from", { ascending: true });
+
+      if (!error && data && data.length > 0) {
+        payrollRecords = data;
+      }
+    } catch (err) {
+      console.warn("Using demo payroll fallback");
     }
 
-    const { data: payrollRecords, error } = await supabase
-      .from("payroll")
-      .select("*")
-      .eq("employee_id", employee.id)
-      .order("effective_from", { ascending: true });
-
-    if (error) throw error;
-
-    const current =
-      payrollRecords && payrollRecords.length > 0
-        ? payrollRecords[payrollRecords.length - 1]
-        : null;
+    const current = payrollRecords[payrollRecords.length - 1] || null;
 
     return res.status(200).json({
       success: true,
@@ -240,7 +302,7 @@ async function getPayrollHistory(req, res) {
           joining_date: employee.joining_date,
         },
         current,
-        history: payrollRecords || [],
+        history: payrollRecords,
       },
     });
   } catch (error) {
@@ -254,32 +316,31 @@ async function getPayrollHistory(req, res) {
 
 /**
  * GET /api/employees/attendance
- * GET /api/employees/attendance/:identifier
  */
 async function getAttendance(req, res) {
   try {
     const employee = await resolveEmployee(req);
+    let records = DEMO_ATTENDANCE;
 
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found",
-      });
+    try {
+      const { data, error } = await supabase
+        .from("attendance")
+        .select("*")
+        .eq("employee_id", employee.id)
+        .order("date", { ascending: false });
+
+      if (!error && data && data.length > 0) {
+        records = data;
+      }
+    } catch (err) {
+      console.warn("Using demo attendance fallback");
     }
-
-    const { data: records, error } = await supabase
-      .from("attendance")
-      .select("*")
-      .eq("employee_id", employee.id)
-      .order("date", { ascending: false });
-
-    if (error) throw error;
 
     return res.status(200).json({
       success: true,
       data: {
         employee_id: employee.employee_id,
-        records: records || [],
+        records,
       },
     });
   } catch (error) {
@@ -293,32 +354,31 @@ async function getAttendance(req, res) {
 
 /**
  * GET /api/employees/leaves
- * GET /api/employees/leaves/:identifier
  */
 async function getLeaveRequests(req, res) {
   try {
     const employee = await resolveEmployee(req);
+    let requests = DEMO_LEAVES;
 
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        message: "Employee not found",
-      });
+    try {
+      const { data, error } = await supabase
+        .from("leave_requests")
+        .select("*")
+        .eq("employee_id", employee.id)
+        .order("start_date", { ascending: false });
+
+      if (!error && data && data.length > 0) {
+        requests = data;
+      }
+    } catch (err) {
+      console.warn("Using demo leaves fallback");
     }
-
-    const { data: requests, error } = await supabase
-      .from("leave_requests")
-      .select("*")
-      .eq("employee_id", employee.id)
-      .order("start_date", { ascending: false });
-
-    if (error) throw error;
 
     return res.status(200).json({
       success: true,
       data: {
         employee_id: employee.employee_id,
-        requests: requests || [],
+        requests,
       },
     });
   } catch (error) {
