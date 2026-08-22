@@ -3,6 +3,7 @@ const cors = require("cors");
 require("dotenv").config();
 
 const supabase = require("./config/supabase");
+const employeeRoutes = require("./routes/employeeRoutes");
 
 const app = express();
 
@@ -18,8 +19,8 @@ app.get("/", (req, res) => {
 app.get("/api/health/supabase", async (req, res) => {
   try {
     const { error } = await supabase
-      .from("health_check")
-      .select("*")
+      .from("employees")
+      .select("id")
       .limit(1);
 
     if (error) {
@@ -41,8 +42,11 @@ app.get("/api/health/supabase", async (req, res) => {
   }
 });
 
+// Employee feature routes
+app.use("/api/employees", employeeRoutes);
+
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
-});
+});

@@ -21,4 +21,7 @@ dist-ssr
 *.ntvs*
 *.njsproj
 *.sln
-*.sw?
+# Environment variable files — never commit credentials
+.env
+.env.local
+.env.*.local
