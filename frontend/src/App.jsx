@@ -16,6 +16,7 @@ import SignIn from "./components/SignIn";
 import { Sidebar } from "./components/layout/Sidebar";
 import { Header } from "./components/layout/Header";
 import { DashboardPage } from "./pages/DashboardPage";
+import { ProfilePage } from "./pages/ProfilePage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { employeeService } from "./services/employeeService";
 
@@ -98,19 +99,8 @@ function AuthenticatedLayout() {
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<DashboardPage />} />
 
-            {/* Feature: auth-profile — upcoming pages */}
-            <Route
-              path="/profile"
-              element={
-                <PlaceholderPage
-                  title="My Profile"
-                  moduleName="Employee Profile"
-                  branch="feature/auth-profile"
-                  description="Employee personal and contact profile view (scheduled for next iteration)."
-                  iconType="profile"
-                />
-              }
-            />
+            {/* Feature: auth-profile — Profile page */}
+            <Route path="/profile" element={<ProfilePage />} />
             <Route
               path="/employee-info"
               element={

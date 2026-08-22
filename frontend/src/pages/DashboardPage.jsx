@@ -50,8 +50,8 @@ export function DashboardPage() {
   }, []);
 
   const employee = dashboardData?.employee || {
-    first_name: "Sangeen",
-    last_name: "Singh",
+    first_name: "Test",
+    last_name: "Employee",
     employee_id: "EMP001",
     department: "Engineering",
     job_title: "Software Developer",
