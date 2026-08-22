@@ -149,6 +149,94 @@ async function getProfile(req, res) {
 }
 
 /**
+ * PUT /api/employees/:id
+ * Update an employee's editable profile fields.
+ * Production requires a valid bearer token; local development can use an email or ID.
+ */
+async function updateEmployee(req, res) {
+  try {
+    const body = req.body || {};
+    const authorization = req.headers.authorization || "";
+    const accessToken = authorization.startsWith("Bearer ")
+      ? authorization.slice(7)
+      : null;
+    const authenticationRequired = process.env.NODE_ENV === "production" && process.env.ALLOW_DEV_PROFILE_UPDATES !== "true";
+    let authenticatedUser = null;
+
+    if (accessToken) {
+      const { data: userData, error: userError } = await supabase.auth.getUser(accessToken);
+      if (!userError && userData?.user) {
+        authenticatedUser = userData.user;
+      } else if (authenticationRequired) {
+        return res.status(401).json({ success: false, message: "Invalid authentication" });
+      }
+    } else if (authenticationRequired) {
+      return res.status(401).json({ success: false, message: "Authentication required" });
+    }
+
+    const allowedFields = [
+      "phone",
+      "address",
+      "first_name",
+      "last_name",
+      "date_of_birth",
+      "gender",
+      "department",
+      "job_title",
+    ];
+    const updates = Object.fromEntries(
+      allowedFields
+        .filter((field) => Object.prototype.hasOwnProperty.call(req.body, field))
+        .map((field) => [field, req.body[field] || null])
+    );
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ success: false, message: "No editable profile fields provided" });
+    }
+
+    const identifier = body.email || req.params.id;
+    if (!identifier) {
+      return res.status(400).json({ success: false, message: "Employee email or ID is required" });
+    }
+
+    if (authenticatedUser && req.params.id !== authenticatedUser.id && body.email !== authenticatedUser.email) {
+      return res.status(403).json({ success: false, message: "You can only update your own profile" });
+    }
+
+    updates.updated_at = new Date().toISOString();
+    let updateQuery = supabase.from("employees").update(updates);
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier);
+    if (body.email) {
+      updateQuery = updateQuery.eq("email", body.email);
+    } else if (isUuid) {
+      updateQuery = updateQuery.or(`id.eq.${identifier},user_id.eq.${identifier}`);
+    } else {
+      updateQuery = updateQuery.eq("employee_id", identifier);
+    }
+
+    const { data: employee, error: updateError } = await updateQuery
+      .select("user_id, employee_id, email, role, first_name, last_name, phone, address, date_of_birth, gender, department, job_title, joining_date, status")
+      .limit(1)
+      .maybeSingle();
+
+    if (updateError) {
+      return res.status(400).json({ success: false, message: updateError.message });
+    }
+    if (!employee) {
+      return res.status(404).json({ success: false, message: "Employee profile not found" });
+    }
+
+    return res.status(200).json({ success: true, data: employee });
+  } catch (error) {
+    console.error("Error in updateEmployee:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Failed to update employee profile",
+    });
+  }
+}
+
+/**
  * GET /api/employees/dashboard
  * GET /api/employees/dashboard/:identifier
  */
@@ -392,6 +480,7 @@ async function getLeaveRequests(req, res) {
 
 module.exports = {
   getProfile,
+  updateEmployee,
   getDashboardData,
   getPayrollHistory,
   getAttendance,

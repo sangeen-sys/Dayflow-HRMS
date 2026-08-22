@@ -1,4 +1,3 @@
-import React from "react";
 import { NavLink } from "react-router-dom";
 import {
   IconDashboard,
@@ -6,8 +5,7 @@ import {
   IconInfo,
   IconPayroll,
   IconCalendar,
-  IconClock,
-  IconBriefcase
+  IconClock
 } from "../common/Icons";
 
 export function Sidebar({ employee }) {
@@ -87,14 +85,14 @@ export function Sidebar({ employee }) {
       <div className="sidebar-footer">
         <div className="user-profile-widget">
           <div className="user-avatar-circle">
-            {employee?.first_name ? employee.first_name[0] : "E"}
+            {employee?.first_name ? employee.first_name[0] : "—"}
           </div>
           <div className="user-info-text">
             <div className="user-name">
-              {employee?.first_name ? `${employee.first_name} ${employee.last_name}` : "Sangeen Singh"}
+              {employee?.first_name ? `${employee.first_name} ${employee.last_name}` : "Loading profile..."}
             </div>
             <div className="user-dept">
-              {employee?.job_title || "Software Developer"}
+              {employee?.job_title || "—"}
             </div>
           </div>
         </div>

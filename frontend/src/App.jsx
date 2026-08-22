@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import {
   BrowserRouter,
   Routes,
@@ -17,8 +17,9 @@ import { Sidebar } from "./components/layout/Sidebar";
 import { Header } from "./components/layout/Header";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ProfilePage } from "./pages/ProfilePage";
+import { EmployeeInfoPage } from "./pages/EmployeeInfoPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
-import { employeeService } from "./services/employeeService";
+import supabase from "./lib/supabaseClient";
 
 // ---------------------------------------------------------------------------
 // Home page — entry point linking to auth routes
@@ -34,6 +35,68 @@ function Home() {
   );
 }
 
+function RootRedirect() {
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [hasSession, setHasSession] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function checkSession() {
+      const { data, error } = await supabase.auth.getSession();
+      if (!mounted) return;
+
+      if (error) {
+        console.error("Session check error:", error);
+      }
+      setHasSession(Boolean(data?.session));
+      setCheckingSession(false);
+    }
+
+    checkSession();
+    return () => { mounted = false; };
+  }, []);
+
+  if (checkingSession) {
+    return <div className="page-container">Checking your session...</div>;
+  }
+
+  return <Navigate to={hasSession ? "/dashboard" : "/signin"} replace />;
+}
+
+function ProtectedRoute({ children }) {
+  const [session, setSession] = useState(undefined);
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadSession() {
+      const { data } = await supabase.auth.getSession();
+      if (mounted) setSession(data?.session || null);
+    }
+
+    loadSession();
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (mounted) setSession(nextSession);
+    });
+
+    return () => {
+      mounted = false;
+      authListener?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  if (session === undefined) {
+    return <div className="flex min-h-screen w-full items-center justify-center bg-[#0B0F19] text-slate-300">Checking your session...</div>;
+  }
+
+  if (!session) {
+    return <Navigate to="/signin" replace />;
+  }
+
+  return children;
+}
+
 // ---------------------------------------------------------------------------
 // Authenticated layout wrapper (Sidebar + Header + employee-specific routes)
 // Employee data is fetched from the API; no personal names are hardcoded.
@@ -45,22 +108,19 @@ function AuthenticatedLayout() {
   useEffect(() => {
     async function fetchEmployee() {
       try {
-        const profile = await employeeService.getProfile("EMP001");
-        if (profile) {
-          setEmployee(profile);
-        }
-      } catch (err) {
-        // Generic demo fallback — no personal data hardcoded
-        setEmployee({
-          first_name: "Test",
-          last_name: "Employee",
-          employee_id: "EMP001",
-          job_title: "Software Developer",
-          department: "Engineering",
-          role: "employee",
-          status: "active",
-          email: "employee@dayflow.test",
-        });
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (userError) throw userError;
+        if (!userData?.user) return;
+
+        const { data: profile, error: profileError } = await supabase
+          .from("employees")
+          .select("user_id, employee_id, email, role, first_name, last_name, department, job_title, status")
+          .eq("user_id", userData.user.id)
+          .single();
+        if (profileError) throw profileError;
+        setEmployee(profile);
+      } catch (error) {
+        console.error("Employee profile fetch error:", error);
       }
     }
     fetchEmployee();
@@ -95,24 +155,13 @@ function AuthenticatedLayout() {
         <Header employee={employee} title={getPageTitle(location.pathname)} />
         <main className="page-container">
           <Routes>
-            {/* Default → Dashboard */}
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            {/* Default route is session-aware */}
+            <Route path="/" element={<RootRedirect />} />
             <Route path="/dashboard" element={<DashboardPage />} />
 
             {/* Feature: auth-profile — Profile page */}
             <Route path="/profile" element={<ProfilePage />} />
-            <Route
-              path="/employee-info"
-              element={
-                <PlaceholderPage
-                  title="Employee Information"
-                  moduleName="Employee Information"
-                  branch="feature/auth-profile"
-                  description="Detailed organizational and job hierarchy view (scheduled for next iteration)."
-                  iconType="info"
-                />
-              }
-            />
+            <Route path="/employee-info" element={<EmployeeInfoPage />} />
 
             {/* Feature: payroll */}
             <Route
@@ -177,8 +226,15 @@ export default function App() {
         <Route path="/signin" element={<SignIn />} />
         <Route path="/home" element={<Home />} />
 
-        {/* All other routes render inside the authenticated layout */}
-        <Route path="/*" element={<AuthenticatedLayout />} />
+        {/* All dashboard routes require an active Supabase session */}
+        <Route
+          path="/*"
+          element={
+            <ProtectedRoute>
+              <AuthenticatedLayout />
+            </ProtectedRoute>
+          }
+        />
       </Routes>
     </BrowserRouter>
   );

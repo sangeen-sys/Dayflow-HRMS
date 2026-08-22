@@ -9,6 +9,7 @@ router.get("/dashboard/:identifier", employeeController.getDashboardData);
 // Profile routes
 router.get("/profile", employeeController.getProfile);
 router.get("/profile/:identifier", employeeController.getProfile);
+router.put("/:id", employeeController.updateEmployee);
 
 // Payroll history routes (5-month history ordered by effective_from ASC)
 router.get("/payroll", employeeController.getPayrollHistory);

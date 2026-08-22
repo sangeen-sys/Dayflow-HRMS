@@ -1,14 +1,55 @@
-import React from "react";
-import { IconBell, IconSearch } from "../common/Icons";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { IconBell } from "../common/Icons";
 import { Badge } from "../common/Badge";
+import supabase from "../../lib/supabaseClient";
 
 export function Header({ employee, title = "Employee Dashboard" }) {
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [fetchedEmployee, setFetchedEmployee] = useState(null);
+  const currentEmployee = fetchedEmployee || employee;
+  const navigate = useNavigate();
   const currentDate = new Date().toLocaleDateString("en-US", {
     weekday: "long",
     year: "numeric",
     month: "short",
     day: "numeric",
   });
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadEmployee() {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData?.user || !mounted) return;
+
+      const { data: profile, error: profileError } = await supabase
+        .from("employees")
+        .select("user_id, employee_id, email, role, first_name, last_name, department, job_title, status")
+        .eq("user_id", userData.user.id)
+        .single();
+
+      if (!profileError && mounted) setFetchedEmployee(profile);
+    }
+
+    loadEmployee();
+    return () => { mounted = false; };
+  }, []);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        console.error("Sign out error:", error);
+      }
+    } catch (error) {
+      console.error("Sign out error:", error);
+    } finally {
+      navigate("/signin", { replace: true });
+      setLoggingOut(false);
+    }
+  };
 
   return (
     <header className="hrms-header">
@@ -25,8 +66,8 @@ export function Header({ employee, title = "Employee Dashboard" }) {
         </div>
 
         {/* Status Badge */}
-        {employee?.status && (
-          <Badge status={employee.status} size="sm" />
+        {currentEmployee?.status && (
+          <Badge status={currentEmployee.status} size="sm" />
         )}
 
         {/* Notifications */}
@@ -38,15 +79,19 @@ export function Header({ employee, title = "Employee Dashboard" }) {
         {/* Employee Pill */}
         <div className="header-user-chip">
           <div className="chip-avatar">
-            {employee?.first_name ? employee.first_name[0] : "S"}
+            {currentEmployee?.first_name ? currentEmployee.first_name[0] : "—"}
           </div>
           <div className="chip-info">
             <span className="chip-name">
-              {employee?.first_name ? `${employee.first_name} ${employee.last_name}` : "Sangeen Singh"}
+              {currentEmployee?.first_name ? `${currentEmployee.first_name} ${currentEmployee.last_name}` : "Loading profile..."}
             </span>
-            <span className="chip-id">{employee?.employee_id || "EMP001"}</span>
+            <span className="chip-id">{currentEmployee?.employee_id || "—"}</span>
           </div>
         </div>
+
+        <button className="header-signout-btn" type="button" onClick={handleLogout} disabled={loggingOut}>
+          {loggingOut ? "Signing out..." : "Sign Out"}
+        </button>
       </div>
 
       <style>{`
@@ -152,6 +197,28 @@ export function Header({ employee, title = "Employee Dashboard" }) {
           border-radius: 999px;
         }
 
+        .header-signout-btn {
+          border: 1px solid #fecaca;
+          border-radius: 10px;
+          background: #fff;
+          color: #dc2626;
+          cursor: pointer;
+          font-size: 0.78rem;
+          font-weight: 700;
+          padding: 9px 12px;
+          transition: all 0.2s ease;
+        }
+
+        .header-signout-btn:hover {
+          background: #fef2f2;
+          border-color: #fca5a5;
+        }
+
+        .header-signout-btn:disabled {
+          cursor: not-allowed;
+          opacity: 0.6;
+        }
+
         .chip-avatar {
           width: 28px;
           height: 28px;
@@ -195,6 +262,9 @@ export function Header({ employee, title = "Employee Dashboard" }) {
           }
           .chip-name {
             display: none;
+          }
+          .header-signout-btn {
+            padding: 8px 10px;
           }
         }
       `}</style>

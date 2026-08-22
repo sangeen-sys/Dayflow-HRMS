@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { employeeService } from "../services/employeeService";
 import { StatCard } from "../components/dashboard/StatCard";
 import { AttendanceChart } from "../components/dashboard/AttendanceChart";
@@ -14,6 +14,7 @@ import {
   IconCheckCircle
 } from "../components/common/Icons";
 import { Badge } from "../components/common/Badge";
+import supabase from "../lib/supabaseClient";
 
 export function DashboardPage() {
   const [dashboardData, setDashboardData] = useState(null);
@@ -26,9 +27,20 @@ export function DashboardPage() {
     async function loadData() {
       try {
         setLoading(true);
-        const data = await employeeService.getDashboardData("EMP001");
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (userError) throw userError;
+        if (!userData?.user) throw new Error("No authenticated user found");
+
+        const { data: profile, error: profileError } = await supabase
+          .from("employees")
+          .select("user_id, employee_id, email, role, first_name, last_name, department, job_title, status, joining_date")
+          .eq("user_id", userData.user.id)
+          .single();
+        if (profileError) throw profileError;
+
+        const data = await employeeService.getDashboardData(profile.employee_id);
         if (isMounted) {
-          setDashboardData(data);
+          setDashboardData({ ...data, employee: { ...data?.employee, ...profile } });
           setError(null);
         }
       } catch (err) {
@@ -49,24 +61,22 @@ export function DashboardPage() {
     };
   }, []);
 
-  const employee = dashboardData?.employee || {
-    first_name: "Test",
-    last_name: "Employee",
-    employee_id: "EMP001",
-    department: "Engineering",
-    job_title: "Software Developer",
-    joining_date: "2026-04-01",
-    status: "active",
-    role: "employee",
-    email: "employee@dayflow.test",
-  };
+  const employee = dashboardData?.employee || {};
+
+  if (loading) {
+    return <div className="dashboard-page animate-fade-in"><p>Loading your dashboard...</p></div>;
+  }
+
+  if (error) {
+    return <div className="dashboard-page animate-fade-in"><p>{error}</p></div>;
+  }
 
   const attendance = dashboardData?.attendance;
   const leave = dashboardData?.leave;
   const payroll = dashboardData?.payroll;
 
   const formatJoiningDate = (dStr) => {
-    if (!dStr) return "April 1, 2026";
+    if (!dStr) return "—";
     const d = new Date(dStr);
     return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   };

@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { employeeService } from "../services/employeeService";
+import { useEffect, useState } from "react";
 import { Badge } from "../components/common/Badge";
+import supabase from "../lib/supabaseClient";
 import {
   IconUser,
   IconBriefcase,
@@ -9,6 +9,20 @@ import {
   IconInfo,
   IconAlertCircle,
 } from "../components/common/Icons";
+
+const employeeColumns = "id, user_id, employee_id, email, role, first_name, last_name, phone, address, date_of_birth, gender, department, job_title, joining_date, status";
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+
+function getProfileDraft(data) {
+  return {
+    phone: data.phone || "",
+    address: data.address || "",
+    date_of_birth: data.date_of_birth || "",
+    gender: data.gender || "",
+    department: data.department || "",
+    job_title: data.job_title || "",
+  };
+}
 
 // ─── Small inline SVG icons not yet in Icons.jsx ────────────────────────────
 function IconMail({ size = 18 }) {
@@ -66,7 +80,7 @@ function formatDate(dateStr) {
 function getInitials(first, last) {
   const a = first ? first[0].toUpperCase() : "";
   const b = last ? last[0].toUpperCase() : "";
-  return a + b || "TE";
+  return a + b || "—";
 }
 
 // ─── Sub-component: Profile field row ────────────────────────────────────────
@@ -77,6 +91,18 @@ function ProfileField({ icon, label, value }) {
       <div className="profile-field-body">
         <span className="profile-field-label">{label}</span>
         <span className="profile-field-value">{value || "—"}</span>
+      </div>
+    </div>
+  );
+}
+
+function EditableProfileField({ icon, label, children }) {
+  return (
+    <div className="profile-field">
+      <div className="profile-field-icon">{icon}</div>
+      <div className="profile-field-body">
+        <label className="profile-field-label">{label}</label>
+        {children}
       </div>
     </div>
   );
@@ -102,6 +128,11 @@ export function ProfilePage() {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [draft, setDraft] = useState({});
 
   useEffect(() => {
     let mounted = true;
@@ -109,15 +140,50 @@ export function ProfilePage() {
     async function load() {
       try {
         setLoading(true);
-        const data = await employeeService.getProfile("EMP001");
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (userError) throw userError;
+        if (!userData?.user) throw new Error("No authenticated user found");
+
+        const { data: existingProfile, error: profileError } = await supabase
+          .from("employees")
+          .select(employeeColumns)
+          .eq("email", userData.user.email)
+          .limit(1)
+          .maybeSingle();
+        if (profileError) throw profileError;
+
+        let data = existingProfile;
+        let profileWasCreated = false;
+        if (!data) {
+          const { data: createdProfile, error: createError } = await supabase
+            .from("employees")
+            .insert({
+              user_id: userData.user.id,
+              employee_id: userData.user.id,
+              email: userData.user.email,
+              first_name: "New",
+              last_name: "Employee",
+              role: "employee",
+            })
+            .select(employeeColumns)
+            .limit(1)
+            .maybeSingle();
+          if (createError) throw createError;
+          if (!createdProfile) throw new Error("The new employee profile could not be created");
+          data = createdProfile;
+          profileWasCreated = true;
+        }
+
         if (mounted) {
           setProfile(data);
+          setDraft(getProfileDraft(data));
+          setEditing(profileWasCreated);
           setError(null);
         }
       } catch (err) {
         console.error("ProfilePage fetch error:", err);
         if (mounted) {
-          setError("Could not load profile. Please make sure the backend server is running.");
+          setError("Could not load your profile. Please try again.");
         }
       } finally {
         if (mounted) setLoading(false);
@@ -154,6 +220,84 @@ export function ProfilePage() {
   const fullName = [p.first_name, p.last_name].filter(Boolean).join(" ") || "—";
   const initials = getInitials(p.first_name, p.last_name);
 
+  const updateDraft = (field, value) => {
+    setDraft((current) => ({ ...current, [field]: value }));
+  };
+
+  const handleEdit = () => {
+    setError(null);
+    setSaveError(null);
+    setSaveSuccess(false);
+    setEditing(true);
+  };
+
+  const handleCancel = () => {
+    setDraft(getProfileDraft(p));
+    setError(null);
+    setSaveError(null);
+    setSaveSuccess(false);
+    setEditing(false);
+  };
+
+  const handleSave = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSaveError(null);
+    setSaveSuccess(false);
+
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError) throw userError;
+      if (!userData?.user?.id) throw new Error("No authenticated user found");
+
+      const toNullableText = (value) => {
+        if (typeof value !== "string") return null;
+        const normalizedValue = value.trim();
+        return normalizedValue || null;
+      };
+
+      const email = userData.user.email;
+      if (!email) throw new Error("The authenticated user does not have an email address");
+
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const session = sessionData?.session;
+      if (!session?.user?.id || !session.access_token) throw new Error("No authenticated session found");
+
+      const response = await fetch(`${API_BASE_URL}/employees/${encodeURIComponent(session.user.id)}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          phone: toNullableText(draft.phone),
+          address: toNullableText(draft.address),
+          date_of_birth: toNullableText(draft.date_of_birth),
+          gender: toNullableText(draft.gender),
+          department: toNullableText(draft.department),
+          job_title: toNullableText(draft.job_title),
+        }),
+      });
+
+      const responseBody = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(responseBody.message || "Unable to save profile changes");
+
+      const updatedProfile = responseBody.data;
+      if (!updatedProfile) throw new Error("The server returned an empty profile");
+      setProfile(updatedProfile);
+      setDraft(getProfileDraft(updatedProfile));
+      setEditing(false);
+      setSaveSuccess(true);
+    } catch (err) {
+      console.error("Profile update error:", err);
+      setSaveError(err.message || "Could not save your profile changes. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // ── Main render ────────────────────────────────────────────────────────────
   return (
     <div className="profile-page animate-fade-in">
@@ -183,6 +327,20 @@ export function ProfilePage() {
         </div>
 
         <div className="profile-hero-right">
+          {editing ? (
+            <div className="profile-action-group">
+              <button className="profile-action-button profile-secondary-button" type="button" onClick={handleCancel} disabled={saving}>
+                Cancel
+              </button>
+              <button className="profile-action-button profile-primary-button" type="submit" form="profile-edit-form" disabled={saving}>
+                {saving ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
+          ) : (
+            <button className="profile-action-button profile-primary-button" type="button" onClick={handleEdit}>
+              Edit Profile
+            </button>
+          )}
           <div className="profile-hero-badges">
             <Badge status={p.status || "active"} size="lg" />
             <Badge status={p.role || "employee"} size="lg" dot={false} />
@@ -191,7 +349,7 @@ export function ProfilePage() {
       </div>
 
       {/* ── Two-column layout ───────────────────────────────────────────── */}
-      <div className="profile-grid">
+      <form id="profile-edit-form" className="profile-grid" onSubmit={handleSave}>
 
         {/* ── Personal Information ──────────────────────────────────────── */}
         <ProfileSection
@@ -203,26 +361,35 @@ export function ProfilePage() {
             label="Email Address"
             value={p.email}
           />
-          <ProfileField
-            icon={<IconPhone size={17} />}
-            label="Phone Number"
-            value={p.phone}
-          />
-          <ProfileField
-            icon={<IconCalendar size={17} />}
-            label="Date of Birth"
-            value={formatDate(p.date_of_birth)}
-          />
-          <ProfileField
-            icon={<IconGender size={17} />}
-            label="Gender"
-            value={p.gender}
-          />
-          <ProfileField
-            icon={<IconMapPin size={17} />}
-            label="Address"
-            value={p.address}
-          />
+          {editing ? (
+            <>
+              <EditableProfileField icon={<IconPhone size={17} />} label="Phone Number">
+                <input type="tel" inputMode="numeric" pattern="[0-9]*" value={draft.phone} onChange={(event) => updateDraft("phone", event.target.value.replace(/\D/g, ""))} className="profile-edit-input" />
+              </EditableProfileField>
+              <EditableProfileField icon={<IconCalendar size={17} />} label="Date of Birth">
+                <input type="date" value={draft.date_of_birth} onChange={(event) => updateDraft("date_of_birth", event.target.value)} className="profile-edit-input" />
+              </EditableProfileField>
+              <EditableProfileField icon={<IconGender size={17} />} label="Gender">
+                <select value={draft.gender} onChange={(event) => updateDraft("gender", event.target.value)} className="profile-edit-input">
+                  <option value="">Select gender</option>
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                  <option value="non_binary">Non-binary</option>
+                  <option value="prefer_not_to_say">Prefer not to say</option>
+                </select>
+              </EditableProfileField>
+              <EditableProfileField icon={<IconMapPin size={17} />} label="Address">
+                <textarea value={draft.address} onChange={(event) => updateDraft("address", event.target.value)} className="profile-edit-input profile-edit-textarea" rows="2" />
+              </EditableProfileField>
+            </>
+          ) : (
+            <>
+              <ProfileField icon={<IconPhone size={17} />} label="Phone Number" value={p.phone} />
+              <ProfileField icon={<IconCalendar size={17} />} label="Date of Birth" value={formatDate(p.date_of_birth)} />
+              <ProfileField icon={<IconGender size={17} />} label="Gender" value={p.gender} />
+              <ProfileField icon={<IconMapPin size={17} />} label="Address" value={p.address} />
+            </>
+          )}
         </ProfileSection>
 
         {/* ── Employment Information ────────────────────────────────────── */}
@@ -235,16 +402,21 @@ export function ProfilePage() {
             label="Employee ID"
             value={p.employee_id}
           />
-          <ProfileField
-            icon={<IconBuilding size={17} />}
-            label="Department"
-            value={p.department}
-          />
-          <ProfileField
-            icon={<IconBriefcase size={17} />}
-            label="Job Title"
-            value={p.job_title}
-          />
+          {editing ? (
+            <>
+              <EditableProfileField icon={<IconBuilding size={17} />} label="Department">
+                <input value={draft.department} onChange={(event) => updateDraft("department", event.target.value)} className="profile-edit-input" />
+              </EditableProfileField>
+              <EditableProfileField icon={<IconBriefcase size={17} />} label="Job Title">
+                <input value={draft.job_title} onChange={(event) => updateDraft("job_title", event.target.value)} className="profile-edit-input" />
+              </EditableProfileField>
+            </>
+          ) : (
+            <>
+              <ProfileField icon={<IconBuilding size={17} />} label="Department" value={p.department} />
+              <ProfileField icon={<IconBriefcase size={17} />} label="Job Title" value={p.job_title} />
+            </>
+          )}
           <ProfileField
             icon={<IconCalendar size={17} />}
             label="Joining Date"
@@ -267,7 +439,10 @@ export function ProfilePage() {
             }
           />
         </ProfileSection>
-      </div>
+      </form>
+
+      {saveError && <p className="profile-save-message profile-save-error" role="alert">{saveError}</p>}
+      {saveSuccess && <p className="profile-save-message profile-save-success" role="status">Profile changes saved successfully.</p>}
 
       <style>{profileStyles}</style>
     </div>
@@ -395,8 +570,79 @@ const profileStyles = `
   }
 
   .profile-hero-right {
+    align-items: flex-end;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     position: relative;
     z-index: 1;
+  }
+
+  .profile-action-group {
+    display: flex;
+    gap: 8px;
+  }
+
+  .profile-action-button {
+    border: 0;
+    border-radius: 9px;
+    cursor: pointer;
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 9px 13px;
+    transition: background 0.2s, opacity 0.2s;
+  }
+
+  .profile-primary-button {
+    background: var(--primary);
+    color: #fff;
+  }
+
+  .profile-primary-button:hover { background: var(--primary-hover); }
+  .profile-action-button:disabled { cursor: not-allowed; opacity: 0.65; }
+
+  .profile-secondary-button {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #fff;
+  }
+
+  .profile-edit-input {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 7px;
+    color: var(--text-main);
+    font: inherit;
+    font-size: 0.88rem;
+    max-width: 100%;
+    padding: 7px 9px;
+    width: 100%;
+  }
+
+  .profile-edit-input:focus {
+    border-color: var(--primary);
+    outline: 2px solid var(--primary-glow);
+  }
+
+  .profile-edit-textarea { resize: vertical; }
+
+  .profile-save-message {
+    border-radius: var(--radius-md);
+    font-size: 0.86rem;
+    font-weight: 600;
+    padding: 12px 16px;
+  }
+
+  .profile-save-success {
+    background: var(--success-bg);
+    border: 1px solid var(--success-border);
+    color: #047857;
+  }
+
+  .profile-save-error {
+    background: var(--danger-bg);
+    border: 1px solid var(--danger-border);
+    color: #b91c1c;
   }
 
   .profile-hero-badges {
@@ -494,6 +740,7 @@ const profileStyles = `
     }
 
     .profile-hero-right {
+      align-items: flex-start;
       width: 100%;
     }
 
